@@ -19,9 +19,24 @@ Claude reads this text, shortens the line and tries again.
 
 The data is invented, the output is real.
 
+A permitted edit can also show a warning, for example:
+
+```text
+memory-write-gate: edit allowed, but MEMORY.md would grow to 201 lines (limit: 200). The index may be truncated at session start. Move details into topic notes or remove stale entries.
+```
+
+Unlike the per-line block above, this warning has exit code 0.
+
 ## How it works
 
 The hook works out how the file would look after the edit and compares it with the file on disk. Only lines that this edit makes too long are blocked, so an index that already has long lines can still be edited.
+
+[Claude Code's memory documentation](https://code.claude.com/docs/en/memory#how-it-works)
+describes the startup limit as 200 lines or 25 KB, whichever comes first.
+For an edit that would grow the index past a limit (or make that overflow
+worse), the hook estimates its line count and UTF-8 size, using 25,000 bytes
+as the advisory threshold. An edit that reduces the overflowing measure or
+keeps it unchanged does not warn for that measure.
 
 ## Install and undo
 
@@ -34,8 +49,8 @@ python3 install.py remove memory_write_gate --apply  # takes out this hook only
 ## Limits
 
 - A shell command (`echo >> MEMORY.md`) does not pass through `Write` or `Edit` and is not seen.
-- It checks the length of each line, not the size of the whole file.
-- Only lines that start with `- [` are checked. Change the limit with `MEMORY_LINE_MAX`.
+- Only lines that start with `- [` are subject to the per-line block. Change that limit with
+  `MEMORY_LINE_MAX`; the whole-index warning counts all lines and is separate.
 - If the hook itself fails, the edit is allowed.
 
 [Back to the list](../README.md)

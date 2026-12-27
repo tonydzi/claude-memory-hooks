@@ -3,11 +3,13 @@
 
 What it does: works out what MEMORY.md would look like after the edit and blocks it when a NEW
 index line ("- [Title](file.md) ...") is longer than the limit. Old long lines do not block you.
+Warn when a permitted edit grows the index beyond a session-load limit.
 Why: the index is loaded into every session and cut off when it grows too big. A nightly cleaner
 finds the damage a day later; this stops it at the moment of writing.
 
 Input:  hook JSON on stdin (tool_name, tool_input) for Write, Edit or MultiEdit.
-Output: exit 0 = allowed. exit 2 = blocked, the reason is on stderr and Claude sees it.
+Output: exit 0 = allowed, optionally with a JSON systemMessage on stdout.
+         exit 2 = blocked, the reason is on stderr and Claude sees it.
 Never:  changes a file. If the hook itself fails, the edit is allowed.
 Blind spot: a shell command (echo >> MEMORY.md) does not go through Write or Edit.
 
@@ -48,6 +50,27 @@ def after_edit(tool, args, before):
     return text
 
 
+# Advisory estimates for the startup limits documented by Claude Code.
+INDEX_LINE_MAX = 200
+INDEX_BYTE_MAX = 25000
+
+
+def warn_if_index_grows(before, after):
+    """Warn about growing overflow without blocking edits or printing memory contents."""
+    warnings = []
+    for previous, projected, limit, unit in (
+        (len(before.splitlines()), len(after.splitlines()), INDEX_LINE_MAX, "lines"),
+        (len(before.encode("utf-8")), len(after.encode("utf-8")), INDEX_BYTE_MAX, "UTF-8 bytes"),
+    ):
+        if projected > limit and projected > previous:
+            warnings.append("%d %s (limit: %d)" % (projected, unit, limit))
+    if warnings:
+        print(json.dumps({"systemMessage":
+            "memory-write-gate: edit allowed, but MEMORY.md would grow to %s. "
+            "The index may be truncated at session start. Move details into topic notes "
+            "or remove stale entries." % "; ".join(warnings)}))
+
+
 def main():
     """Compare before and after; block only what this edit adds."""
     data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
@@ -56,10 +79,12 @@ def main():
         return 0
     limit = int(os.environ.get("MEMORY_LINE_MAX") or 150)
     before = read(args["file_path"])
+    after = after_edit(data["tool_name"], args, before)
     known = set(before.splitlines())
-    bad = [s for s in after_edit(data["tool_name"], args, before).splitlines()
+    bad = [s for s in after.splitlines()
            if s.startswith("- [") and len(s) > limit and s not in known]
     if not bad:
+        warn_if_index_grows(before, after)
         return 0
     sys.stderr.write("memory-write-gate: blocked, %d new index line(s) over %d characters.\n" % (len(bad), limit))
     for s in bad[:3]:

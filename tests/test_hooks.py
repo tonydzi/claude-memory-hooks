@@ -274,9 +274,12 @@ class WriteGate(Base):
 
     LONG = "- [Plan](plan.md) - " + "x" * 200
 
-    def run_gate(self, tool, **args):
+    def gate_result(self, tool, **args):
         args["file_path"] = args.get("file_path") or os.path.join(self.mem, "MEMORY.md")
-        code, _, err = self.hook("memory_write_gate", {"tool_name": tool, "tool_input": args})
+        return self.hook("memory_write_gate", {"tool_name": tool, "tool_input": args})
+
+    def run_gate(self, tool, **args):
+        code, _, err = self.gate_result(tool, **args)
         return code, err
 
     def test_long_line_blocked_short_allowed(self):
@@ -302,6 +305,41 @@ class WriteGate(Base):
 
     def test_other_files_are_free(self):
         self.assertEqual(self.run_gate("Write", content=self.LONG, file_path=os.path.join(self.home, "MEMORY.md"))[0], 0)
+
+    def test_edit_crossing_line_limit_warns_but_does_not_write(self):
+        at_limit = "- [Note](note.md) - short\n" * 200
+        self.write("MEMORY.md", "- [Note](note.md) - short\n" * 199)
+        self.assertEqual(self.gate_result("Write", content=at_limit), (0, "", ""))
+        path = self.write("MEMORY.md", at_limit)
+        code, out, err = self.gate_result("Edit", old_string="short", new_string="short\nextra")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIsInstance(out, dict)
+        self.assertEqual(list(out), ["systemMessage"])
+        self.assertIn("201 lines (limit: 200)", out["systemMessage"])
+        self.assertEqual(self.read(path), at_limit)
+
+    def test_multiedit_crossing_utf8_size_limit_warns(self):
+        at_limit = ("字" * 100 + "\n") * 83 + "x" * 17  # 24,983 + 17 bytes
+        self.write("MEMORY.md", at_limit[:-1])
+        self.assertEqual(self.gate_result("Write", content=at_limit), (0, "", ""))
+        self.write("MEMORY.md", at_limit)
+        code, out, err = self.gate_result(
+            "MultiEdit", edits=[{"old_string": "x", "new_string": "字"}])
+        self.assertEqual((code, err), (0, ""))
+        self.assertIsInstance(out, dict)
+        self.assertEqual(list(out), ["systemMessage"])
+        self.assertIn("25002 UTF-8 bytes (limit: 25000)", out["systemMessage"])
+
+    def test_shortening_an_over_limit_index_is_silent(self):
+        too_large = ("- [Note](note.md) - short\n" * 203) + "字" * 8500
+        self.write("MEMORY.md", too_large)
+        self.assertEqual(self.gate_result("Write", content=too_large[:-1]), (0, "", ""))
+        self.assertEqual(self.gate_result("Write", content=too_large), (0, "", ""))
+
+    def test_long_line_still_blocks_even_when_index_also_overflows(self):
+        code, out, err = self.gate_result("Write", content="short\n" * 201 + self.LONG)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("over 150", err)
 
 
 class WriteGuard(Base):

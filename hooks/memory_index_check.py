@@ -16,8 +16,27 @@ import json
 import os
 import re
 import sys
+from urllib.parse import quote, unquote
 
 SHOW = 10
+
+
+# Match a link target as one unit before looking for loose filenames. Otherwise
+# the tail of [Plan](<my plan.md>) would also count as a pointer to plan.md.
+POINTER = re.compile(
+    r"\[\[([^\[\]\r\n/\\|#]+)\]\]"
+    r"|\]\(<([^<>\r\n/\\]+\.md)>\)"
+    r"|\]\(([^\s()<>/\\]+\.md)\)"
+    r"""|([^\s()\[\]/\\|<>"'`]+\.md)""", re.I)
+
+
+def pointer_names(text):
+    for wiki, angle, link, bare in POINTER.findall(text):
+        if wiki:
+            name = wiki.strip()
+            yield name if name.lower().endswith(".md") else name + ".md"
+        else:
+            yield unquote(angle or link) if angle or link else bare
 
 
 def orphans(folder):
@@ -27,8 +46,7 @@ def orphans(folder):
     known = set()
     for n in filter(is_index, names):
         with open(os.path.join(folder, n), encoding="utf-8", errors="replace") as f:
-            # Whole file names, so that a pointer to big-plan.md does not cover plan.md.
-            known.update(x.lower() for x in re.findall(r"[^\s()\[\]/\\|<>\"'`]+\.md", f.read(), re.I))
+            known.update(name.lower() for name in pointer_names(f.read()))
     notes = [n for n in names if not is_index(n) and not n.startswith("_")]
     return sorted(n for n in notes if n.lower() not in known), len(notes)
 
@@ -44,7 +62,7 @@ def report(folder):
         if len(lost) > SHOW:
             print("  ... and %d more" % (len(lost) - SHOW))
         print("Fix: add one line per note to %s:  - [Title](%s) - when to open it"
-              % (os.path.join(folder, "MEMORY.md"), lost[0]))
+              % (os.path.join(folder, "MEMORY.md"), quote(lost[0])))
     return bool(lost)
 
 

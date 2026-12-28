@@ -472,6 +472,36 @@ class IndexCheck(Base):
         self.assertIn("1 of 3", out)
         self.assertIn("  - plan.md", out)
 
+    def test_wiki_and_space_pointers(self):
+        for pointer, target in (("[[backup-rotation]]", "backup-rotation.md"),
+                                ("[Plan](<my plan.md>)", "my plan.md"),
+                                ("[Plan](my%20plan.md)", "my plan.md")):
+            with self.subTest(pointer=pointer):
+                self.write("MEMORY.md", "- [Projects](hub-projects.md)\n")
+                self.write("hub-projects.md", "- " + pointer + "\n")
+                self.write(target, "x")
+                code, _, _ = self.hook("memory_index_check", {}, "--dir", self.mem)
+                self.assertEqual(code, 0)
+                os.remove(os.path.join(self.mem, target))
+
+    def test_space_pointer_does_not_cover_shorter_note(self):
+        self.write("MEMORY.md", "[Plan](<my plan.md>)\n")
+        for name in ("my plan.md", "plan.md"):
+            self.write(name, "x")
+        code, out, _ = self.hook("memory_index_check", {}, "--dir", self.mem)
+        self.assertEqual(code, 1)
+        self.assertIn("1 of 2", out)
+        self.assertIn("  - plan.md", out.splitlines())
+
+    def test_suggested_pointer_for_a_space_name_works(self):
+        self.write("MEMORY.md", "")
+        self.write("my plan.md", "x")
+        code, out, _ = self.hook("memory_index_check", {}, "--dir", self.mem)
+        self.assertEqual(code, 1)
+        self.assertIn("[Title](my%20plan.md)", out)
+        self.write("MEMORY.md", out.splitlines()[-1].split(":  - ", 1)[1])
+        self.assertEqual(self.hook("memory_index_check", {}, "--dir", self.mem)[0], 0)
+
     def test_silent_when_clean_and_exit_codes(self):
         self.write("MEMORY.md", "- [A](a.md) - x\n")
         self.write("a.md", "x")

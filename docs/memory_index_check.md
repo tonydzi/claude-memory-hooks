@@ -21,7 +21,7 @@ The data is invented, the output is real.
 
 ## How it works
 
-It collects whole file names mentioned in `MEMORY*.md` and in `hub-*.md` (sub-indexes), and lists notes that are not among them. Files starting with `_` are drafts and are skipped.
+It collects whole file names mentioned in `MEMORY*.md` and in `hub-*.md` (sub-indexes), and lists notes that are not among them. Simple wiki pointers such as `[[backup-rotation]]` name `backup-rotation.md`. For a filename with spaces, use a Markdown destination such as `[Plan](<my plan.md>)` or `[Plan](my%20plan.md)`. Files starting with `_` are drafts and are skipped.
 
 ## Install and undo
 
@@ -34,8 +34,6 @@ python3 install.py remove memory_index_check --apply  # takes out this hook only
 ## Limits
 
 - It only reports. To fold a long index and repair orphans, see [claude-memory-tidy](https://github.com/tonydzi/claude-memory-tidy).
-- `[[wikilinks]]` without `.md` are not counted as pointers.
-- File names with spaces are not recognised in links.
 - Subfolders of `memory/` are not checked.
 
 [Back to the list](../README.md)

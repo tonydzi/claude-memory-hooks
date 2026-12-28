@@ -38,7 +38,8 @@ TASK_MIN = 30        # later prompts need to be longer and look like a task
 TASK = re.compile(
     r"\bhow (?:to|do|can|did|should)\b|\bwhat (?:are|do we|did we)\b|\bfind\b|\bsearch for\b|\blook up\b|"
     r"\bset ?up\b|\bconfigure\b|\bintegrate\b|\bimport\b|\bexport\b|\bbuild\b|\bwrite an?\b|"
-    r"найди|найти|расскаж|подскаж|объясни|как (?:сделать|настроить|мы)|настрой|импорт|экспорт|интегр|что у нас",
+    r"найди|найти|расскаж|подскаж|объясни|как (?:сделать|настроить|мы)|настрой|импорт|экспорт|интегр|что у нас|"
+    r"如何|怎么(?:做|配置|设置|安装|搭建)|查找|查询|搜索|检索|帮我找|查一下|配置|设置|集成|导入|导出|搭建|编写|创建",
     re.I)
 
 

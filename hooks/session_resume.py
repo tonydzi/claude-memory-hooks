@@ -2,7 +2,8 @@
 """SessionStart hook: show where the previous session in this project stopped.
 
 What it does: finds the newest OTHER transcript of this project, and prints its first request,
-its last request, the last answer, and the command that resumes it.
+its last request, the last answer, and the command that resumes it. Up to two older sessions
+get one line each with the date, first request and resume command.
 Why: a session that crashed or was closed by accident is still on disk. The new one does not know.
 
 Input:  hook JSON on stdin (source, session_id, transcript_path, cwd).
@@ -66,7 +67,7 @@ def read_session(path):
 
 
 def find_previous(folder, current, now=None):
-    """Newest finished human session in the folder, or None."""
+    """Up to three finished human sessions in the folder, newest first."""
     now = now or time.time()
     jobs = re.compile(os.environ.get("SESSION_RESUME_IGNORE") or JOBS, re.I)
     files = []
@@ -75,6 +76,7 @@ def find_previous(folder, current, now=None):
             files.append((os.path.getmtime(path), path))
         except OSError:
             continue
+    sessions = []
     for mtime, path in sorted(files, reverse=True)[:MAX_SCAN]:
         sid = os.path.splitext(os.path.basename(path))[0]
         if sid == current or now - mtime < LIVE_SEC:
@@ -87,14 +89,16 @@ def find_previous(folder, current, now=None):
         if not s["first"] or (s["count"] < 2 and jobs.search(s["first"][:200])):
             continue
         s.update(sid=sid, when=time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime)))
-        return s
-    return None
+        sessions.append(s)
+        if len(sessions) == 3:
+            break
+    return sessions
 
 
-def clip(text):
+def clip(text, limit=SNIPPET):
     """One line, limited length."""
     text = re.sub(r"\s+", " ", text).strip()
-    return text[:SNIPPET] + ("..." if len(text) > SNIPPET else "")
+    return text[:limit] + ("..." if len(text) > limit else "")
 
 
 def main():
@@ -107,15 +111,19 @@ def main():
     else:   # Claude Code names the folder after the path, other characters become "-"
         folder = os.path.join(os.path.expanduser("~"), ".claude", "projects",
                               re.sub(r"[^A-Za-z0-9]", "-", data.get("cwd") or os.getcwd()))
-    s = find_previous(folder, str(data.get("session_id") or ""))
-    if not s:
+    sessions = find_previous(folder, str(data.get("session_id") or ""))
+    if not sessions:
         return
+    s = sessions[0]
     lines = ["[session-resume] There is an earlier session in this project (%s)." % s["when"],
              "  It started with: %s" % clip(s["first"]),
              "  Last request: %s" % clip(s["last_user"])]
     if s["last_answer"]:
         lines.append("  Last answer: %s" % clip(s["last_answer"]))
     lines.append("  To continue that one: claude --resume %s" % s["sid"])
+    for older in sessions[1:]:
+        lines.append("  Earlier (%s): %s (claude --resume %s)" %
+                     (older["when"], clip(older["first"], 70), older["sid"]))
     print(json.dumps({"systemMessage": "Previous session (%s): %s" % (s["when"], clip(s["first"])[:70]),
                       "hookSpecificOutput": {"hookEventName": "SessionStart",
                                              "additionalContext": "\n".join(lines)}}))

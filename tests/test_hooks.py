@@ -262,24 +262,37 @@ class SpawnedBrief(Base):
 
 
 class SessionResume(Base):
-    """Picks the previous human session of the project."""
+    """Shows the latest human sessions of the project."""
 
     def session(self, sid, turns, age):
         lines = [json.dumps({"type": who, "message": {"content": [{"type": "text", "text": t}]}}) for who, t in turns]
-        self.write(sid + ".jsonl", "\n".join(lines + ["{half a li"]), folder=self.project, mtime=time.time() - age)
+        path = self.write(sid + ".jsonl", "\n".join(lines + ["{half a li"]), folder=self.project, mtime=time.time() - age)
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(path)))
 
     def start(self, source="startup"):
         return self.context("session_resume", {"source": source, "session_id": "now",
                                                "transcript_path": os.path.join(self.project, "now.jsonl")})
 
-    def test_shows_tail(self):
-        self.session("old", [("user", "older topic"), ("assistant", "a"), ("user", "b")], 90000)
-        self.session("prev", [("user", "Fix the invoice totals"), ("assistant", "Rounding fixed"),
-                              ("user", "<system-reminder>x</system-reminder>"), ("user", "Now add a test")], 4000)
-        c = self.start()
-        for part in ("Fix the invoice totals", "Now add a test", "Rounding fixed", "claude --resume prev"):
-            self.assertIn(part, c)
-        self.assertNotIn("older topic", c)
+    def test_single_session_keeps_the_same_tail(self):
+        when = self.session("prev", [("user", "Fix the invoice totals"), ("assistant", "Rounding fixed"),
+                                     ("user", "<system-reminder>x</system-reminder>"), ("user", "Now add a test")], 4000)
+        self.assertEqual(self.start(), "\n".join([
+            "[session-resume] There is an earlier session in this project (%s)." % when,
+            "  It started with: Fix the invoice totals",
+            "  Last request: Now add a test",
+            "  Last answer: Rounding fixed",
+            "  To continue that one: claude --resume prev"]))
+
+    def test_older_sessions_get_one_line_each(self):
+        self.session("prev", [("user", "Fix totals"), ("assistant", "Fixed")], 4000)
+        newest = self.start().splitlines()
+        self.session("job", [("user", "Nightly cleanup")], 5000)
+        second = self.session("notes", [("user", "Edit\nthe notes"), ("assistant", "Done"), ("user", "More")], 6000)
+        third = self.session("chart", [("user", "x" * 100)], 7000)
+        self.session("extra", [("user", "Fourth topic")], 8000)
+        self.assertEqual(self.start().splitlines(), newest + [
+            "  Earlier (%s): Edit the notes (claude --resume notes)" % second,
+            "  Earlier (%s): %s... (claude --resume chart)" % (third, "x" * 70)])
 
     def test_skips_jobs_and_live_sessions(self):
         self.session("job", [("user", "Nightly cleanup"), ("assistant", "done")], 4000)

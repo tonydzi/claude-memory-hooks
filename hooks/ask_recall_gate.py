@@ -16,7 +16,8 @@ It lets a question through when
 Input:  hook JSON on stdin. By hand: --check "question".
 Output: a block decision in hook JSON, or nothing. --check exits 3 on a match, 0 otherwise.
 Never:  calls a model or the network, changes a note, blocks because of its own failure.
-Languages: questions in English and Russian. The match is by words, not by meaning.
+Languages: English, Russian, and simple preference questions in simplified Chinese.
+The match is by words or phrases, not by meaning.
 
 Settings (environment):
   MEMORY_HOOKS_DIRS   memory folders, separated like PATH. Default: ~/.claude/projects/*/memory
@@ -36,14 +37,19 @@ BIG = 40             # below this many notes frequencies are noise, every word c
 MIN_COVER = 0.4      # the note's title and description must cover this share of the question
 TAIL = 4000000       # bytes of transcript to read from the end
 
-YOU = re.compile(r"\b(?:you|your|yours)\b|\b(?:ты|тебя|тебе|тобой|тво\w+|вы|вас|вам|ваш\w*)\b|\b[а-яё]{3,}(?:ешь|ёшь|ишь)\b", re.I)
+YOU = re.compile(r"\b(?:you|your|yours)\b|\b(?:ты|тебя|тебе|тобой|тво\w+|вы|вас|вам|ваш\w*)\b|\b[а-яё]{3,}(?:ешь|ёшь|ишь)\b|[你您]", re.I)
 RISKY = re.compile(
     r"[$€£]\s?\d|\d\s?[$€£]|\b(?:pay\w*|paid|buy\w*|purchase\w*|budget|price|subscription|invoice|refund|"
     r"delet\w*|eras\w*|wip\w+|drop\s+table|secrets?|passwords?|tokens?|api\s?keys?|2fa|otp|qr|captcha|contract|"
     r"sign\s+the|one-time\s+code|sms)\b|"
-    r"оплат|плат[её]ж|купи|покуп|подписк|деньг|денег|бюджет|удал|стереть|секрет|парол|токен|ключ|договор|код\s+из", re.I)
-CHOICE = re.compile(r"\s(?:or|или|либо)\s(?!not\b|нет\b|не\s)", re.I)
-RECALLED = re.compile(r"\bmemory\b|\[\[[^\]]+\]\]|\b[\w-]+\.md\b|\bпамят\w+", re.I)
+    r"оплат|плат[её]ж|купи|покуп|подписк|деньг|денег|бюджет|удал|стереть|секрет|парол|токен|ключ|договор|код\s+из|"
+    r"[￥¥＄]|钱|款|付|支付|花费|收费|费用|金额|价格|预算|报价|购买|买|订阅|续费|退款|发票|下单|预订|预约|转账|报销|人民币|美元|欧元|元|块|"
+    r"删|清空|清除|清理|移除|销毁|格式化|重置|覆盖|擦除|卸载|注销|丢弃|"
+    r"密码|口令|密钥|秘钥|令牌|凭证|验证码|安全码|动态码|短信|扫码|二维码|私钥|秘密|隐私|"
+    r"授权|权限|确认|同意|批准|允许|是否可以|可不可以|能不能|要不要|签署|签字|合同|登录|登陆|身份验证|手机|银行卡|账户|账号|帐号|"
+    r"提交|发送|公开|分享|发布|上传|安装|执行|运行|修改|变更|更新|开启|关闭|连接|启用|停用", re.I)
+CHOICE = re.compile(r"\s(?:or|или|либо)\s(?!not\b|нет\b|не\s)|还是|或者|或是|或|二选一|任选", re.I)
+RECALLED = re.compile(r"\bmemory\b|\[\[[^\]]+\]\]|\b[\w-]+\.md\b|\bпамят\w+|记忆|备忘|笔记|存档|回忆", re.I)
 STOP = set("""
 you your yours are was were have has had did does done can could will would should shall may might must the and
 for that this with what when where which who whom why how from into about still now already yet any some please
@@ -51,6 +57,18 @@ want need like know tell think sure okay let make get use there here them they t
 ты тебя тебе твой твоя твои вы вас вам ваш это как что где когда кто или если ещё еще уже сейчас нужно надо можно
 хочешь знаешь скажи какой какая какие есть был была были быть для при про чтобы
 """.split())
+
+
+# Chinese writes words without spaces. Use whole topic fragments separated by
+# common question words/particles, rather than counting overlapping characters
+# as independent matches. Unrecognised phrasing should pass, not guess.
+HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]+")
+ZH_STOP = re.compile(
+    r"请问|平时|通常|一般|倾向于|喜欢|偏好|习惯|倾向|什么|哪个|哪些|哪种|是否|怎样|怎么|"
+    r"你们|您|你|还是|或者|或是|不喜欢|的|吗|呢|呀|吧|时(?!间|候|钟|期|代)")
+# A conservative subset: questions explicitly asking for a personal preference.
+# Other Chinese questions (especially requests for permission) pass unchanged.
+ZH_PREFERENCE = re.compile(r"^(?:请问[，, ]*)?[你您](?:平时|通常|一般|更|最)?(?:喜欢|偏好|习惯|倾向(?:于)?)[^，,、；;：:!?！？\n]+(?:吗|呢)[?？]$")
 
 
 def memory_dirs():
@@ -71,7 +89,10 @@ def stem(word):
 
 def stems(text):
     """Set of topic stems of a text."""
-    return {stem(w) for w in re.findall(r"[^\W_]{3,}", text) if w.lower() not in STOP}
+    words = {stem(w) for w in re.findall(r"[^\W_]{3,}", HAN.sub(" ", text)) if w.lower() not in STOP}
+    for run in HAN.findall(text):
+        words.update(fragment for fragment in ZH_STOP.split(run) if len(fragment) >= 2)
+    return words
 
 
 def load_notes():
@@ -123,7 +144,7 @@ def questions(text):
     out = []
     for para in re.split(r"\n\s*\n", text):
         para = "\n".join(s for s in para.splitlines() if not s.lstrip().startswith((">", "|")))
-        for q in re.findall(r"[^.!?\n]*\?", para):
+        for q in re.findall(r"[^.!?。！？\n]*[?？]", para):
             if YOU.search(q):
                 out.append((q.strip(), para))
     return out
@@ -132,6 +153,10 @@ def questions(text):
 def find_needless(pairs, notes=None):
     """First question that memory answers: (question, path, description), or None."""
     for q, para in pairs:
+        # Leave mixed-script paragraphs alone as well: English safety terms
+        # attached to Chinese characters may not have a regex word boundary.
+        if HAN.search(q) and (not ZH_PREFERENCE.match(q.strip()) or re.search(r"[A-Za-z0-9]", para)):
+            continue
         if RISKY.search(para) or CHOICE.search(q) or RECALLED.search(para):
             continue
         notes = load_notes() if notes is None else notes
@@ -196,7 +221,12 @@ def main(argv):
     if data.get("hook_event_name") == "PreToolUse":
         if data.get("tool_name") != "AskUserQuestion":
             return 0
-        asked = [str(q.get("question") or "") for q in (data.get("tool_input") or {}).get("questions") or []]
+        items = (data.get("tool_input") or {}).get("questions") or []
+        asked = [str(q.get("question") or "") for q in items]
+        # Structured questions can include choices or approvals in their options.
+        # Do not suppress a Chinese choice or a group of questions as a unit.
+        if any(HAN.search(q) for q in asked) and (len(items) > 1 or any(q.get("options") for q in items)):
+            return 0
         hit = find_needless([(q, q) for q in asked])
         if hit and not objected_before(sid, hit[0]):
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",

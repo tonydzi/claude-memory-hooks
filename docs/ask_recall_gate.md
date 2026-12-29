@@ -39,7 +39,8 @@ python3 install.py remove ask_recall_gate --apply  # takes out this hook only
 
 - It compares words. "Window or aisle?" asked in other words than the note is missed.
 - It can object wrongly when a note shares two words with a different question. The cost is one extra turn. We replayed 11,863 turns of our own sessions: 107 held a question the hook looks at, it objected to 3, and by our reading 2 of those 3 objections were wrong. One was a question quoted inside an answer.
-- Questions are recognised in English and Russian only.
+- English and Russian questions are recognised. Simplified Chinese support is conservative: single-clause personal-preference questions ending in `吗` or `呢`, such as `你喜欢长途飞行的靠窗座位吗？` can match two whole topic fragments in a note (e.g. `长途飞行时喜欢靠窗座位`). This is not a Chinese word segmenter or a semantic matcher; different wording, paragraphs containing Latin letters or digits, or unfamiliar question shapes pass.
+- Chinese question-tool groups and structured options pass without an objection. The hook cannot reliably infer what a choice means from its labels.
 - Our internal version has two more filters, for needless permission questions and for chores handed to the person. They depend on house rules and are not here.
 
 [Back to the list](../README.md)

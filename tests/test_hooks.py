@@ -173,6 +173,17 @@ class VaultRecall(Base):
         self.assertEqual(self.ask("the guest network is slow again today"), "")
         self.assertIn("router-setup", self.ask("how do we set up the guest network again"))
 
+    def test_chinese_task_after_first_prompt(self):
+        self.assertIn("router-setup", self.ask("the guest network is slow today"))
+        # The demo server counts shared words, so use its familiar English topic
+        # inside a Chinese prompt; this checks the trigger, not Chinese search.
+        chat = "今天我只是随便聊聊，觉得之前的 guest network 好像还是那个样子。"
+        task = "请帮我查找一下 guest network 的旧配置，看看之前保存的设置是什么。"
+        self.assertGreaterEqual(len(chat), 30)
+        self.assertGreaterEqual(len(task), 30)
+        self.assertEqual(self.ask(chat), "")
+        self.assertIn("router-setup", self.ask(task))
+
     def test_server_down_is_said_to_the_person_only(self):
         code, out, _ = self.hook("vault_recall", {"prompt": "how do we set up the guest network"},
                                  VAULT_RECALL_URL="http://127.0.0.1:9/api")
@@ -563,6 +574,66 @@ class AskRecall(Base):
                      "My memory note may be old. " + self.Q,
                      "Do you have a passport?", "The aisle seat on long flights is booked.", "```\n%s\n```" % self.Q):
             self.assertEqual(self.stop(text), "", text)
+
+    ZH_Q = "你喜欢长途飞行的靠窗座位吗？"
+
+    def chinese_note(self):
+        self.write("flight-seat.md", note("flight-seat", "长途飞行时喜欢靠窗座位", kind="user"))
+
+    def test_chinese_question_blocks_once(self):
+        self.chinese_note()
+        for question in (self.ZH_Q, self.ZH_Q.replace("？", "?")):
+            with self.subTest(question=question):
+                out = self.stop("还有一个问题。 " + question)
+                self.assertIsInstance(out, dict)
+                self.assertEqual(out["decision"], "block")
+                self.assertIn("flight-seat.md", out["reason"])
+                self.assertEqual(self.stop(question), "")
+
+    def test_chinese_manual_and_question_tool(self):
+        self.chinese_note()
+        code, out, _ = self.hook("ask_recall_gate", {}, "--check", self.ZH_Q)
+        self.assertEqual(code, 3)
+        self.assertIn("flight-seat.md", out)
+        out = self.hook("ask_recall_gate", {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion",
+                                            "session_id": "zh", "tool_input": {"questions": [{"question": self.ZH_Q}]}})[1]
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_chinese_exemptions(self):
+        self.chinese_note()
+        for text in ("这涉及付款。 " + self.ZH_Q,
+                     "这涉及支付。 " + self.ZH_Q,
+                     "有花费。 " + self.ZH_Q,
+                     "需要OTP。 " + self.ZH_Q,
+                     "这涉及删除文件。 " + self.ZH_Q,
+                     "需要输入密码。 " + self.ZH_Q,
+                     "这个操作需要你确认。 " + self.ZH_Q,
+                     "需要扫码。 " + self.ZH_Q,
+                     "你喜欢长途飞行的靠窗座位，还是收费的商务舱？",
+                     "你喜欢长途飞行的靠窗座位，需要OTP吗？",
+                     "你喜欢长途飞行的靠窗座位还是不喜欢呢？",
+                     "你喜欢长途飞行的靠窗座位，还是不喜欢？",
+                     "记忆里好像有记录。 " + self.ZH_Q,
+                     "你喜欢长途飞行吗？",
+                     "你喜欢什么座位？",
+                     "是否允许我安排长途飞行的靠窗座位？",
+                     "你喜欢长途飞行的靠窗座位，我可以帮你处理吗？",
+                     "代码如下：\n```\n%s\n```" % self.ZH_Q):
+            # A distinct session per case: don't let an earlier objection hide a failure.
+            with self.subTest(text=text):
+                self.assertEqual(self.stop(text, session_id=text), "", text)
+
+    def test_chinese_structured_choices_and_grouped_questions_pass(self):
+        self.chinese_note()
+        for questions in (
+            [{"question": self.ZH_Q, "options": [{"label": "付款购买"}, {"label": "取消"}]}],
+            [{"question": self.ZH_Q}, {"question": "允许删除文件吗？"}],
+        ):
+            with self.subTest(questions=questions):
+                out = self.hook("ask_recall_gate", {
+                    "hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion",
+                    "session_id": "zh", "tool_input": {"questions": questions}})[1]
+                self.assertEqual(out, "")
 
     def test_no_loop(self):
         self.assertEqual(self.stop(self.Q, stop_hook_active=True), "")

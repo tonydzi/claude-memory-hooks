@@ -143,7 +143,8 @@ def load_synonyms():
 
 def main(argv):
     """Read the prompt, print the hint."""
-    plain = "--prompt" in argv
+    plain = "--prompt" in argv   # by hand: the text itself is printed, not hook JSON
+    # Claude Code sends the prompt as JSON in UTF-8, whatever the console encoding is.
     if plain:
         prompt = " ".join(argv[argv.index("--prompt") + 1:])
     else:

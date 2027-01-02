@@ -109,6 +109,7 @@ def main(argv):
             raise ValueError("VAULT_RECALL_URL is not on this machine, see VAULT_RECALL_ALLOW_REMOTE")
         hits = fetch(url, prompt)
     except Exception as e:
+        # Say that no search was made: silence would look like "nothing found".
         status = "vault-recall: no search was made (%s)" % str(e)[:150]
         print(status if plain else json.dumps({"systemMessage": status}))
         return

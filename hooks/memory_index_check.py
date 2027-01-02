@@ -31,6 +31,7 @@ POINTER = re.compile(
 
 
 def pointer_names(text):
+    """Note file names that an index text points to: wiki links, Markdown links and bare names."""
     for wiki, angle, link, bare in POINTER.findall(text):
         if wiki:
             name = wiki.strip()

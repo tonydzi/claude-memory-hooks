@@ -80,6 +80,7 @@ def main():
     limit = int(os.environ.get("MEMORY_LINE_MAX") or 150)
     before = read(args["file_path"])
     after = after_edit(data["tool_name"], args, before)
+    # Lines that were already there are old debt, only new ones can block.
     known = set(before.splitlines())
     bad = [s for s in after.splitlines()
            if s.startswith("- [") and len(s) > limit and s not in known]

@@ -79,7 +79,7 @@ Good first set: `memory_recall`, `session_resume`, `memory_index_check`. None of
 python3 -m unittest discover -s tests
 ```
 
-65 tests run each hook as a process in a temporary home folder and touch none of your files. We also broke the code on purpose in 33 places, one at a time, and the tests noticed each one.
+79 tests run each hook as a process in a temporary home folder and touch none of your files. We also broke the code on purpose, one place at a time: 33 places before the community changes and 16 after them. The tests noticed each one.
 
 ## Contributing
 
